@@ -11,7 +11,7 @@ Rxy <- diag(p + 1)
 test_that("MRBEE.IMRP returns a correctly structured list", {
   res <- MRBEE.IMRP(by = by, bX = bX, byse = byse, bXse = bXse, Rxy = Rxy)
   expect_type(res, "list")
-  expect_named(res, c("theta", "covtheta", "delta"))
+  expect_true(all(c("theta", "covtheta", "delta") %in% names(res)))
   expect_length(res$theta, p)
   expect_equal(dim(res$covtheta), c(p, p))
   expect_length(res$delta, n)
@@ -27,7 +27,7 @@ test_that("MRBEE.IMRP covariance matrix is symmetric positive semi-definite", {
 test_that("MRBEE.IMRP.Egger returns list with intercept in theta", {
   res <- MRBEE.IMRP.Egger(by = by, bX = bX, byse = byse, bXse = bXse, Rxy = Rxy)
   expect_type(res, "list")
-  expect_named(res, c("theta", "covtheta", "delta"))
+  expect_true(all(c("theta", "covtheta", "delta") %in% names(res)))
   expect_length(res$theta, p + 1)
   expect_equal(dim(res$covtheta), c(p + 1, p + 1))
   expect_length(res$delta, n)

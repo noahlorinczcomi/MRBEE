@@ -13,7 +13,7 @@ MRBEE.IMRP(
   max.iter = 30,
   max.eps = 1e-04,
   pv.thres = 0.05,
-  var.est = "variance",
+  var.est = "empirical",
   FDR = TRUE,
   adjust.method = "Sidak",
   maxdiff = 3
@@ -36,7 +36,11 @@ MRBEE.IMRP(
 
 \item{pv.thres}{P-value threshold in pleiotropy detection. Defaults to 0.05.}
 
-\item{var.est}{Method for estimating the variance of residual in pleiotropy test. Can be "robust", "variance", or "ordinal". Defaults to "variance", which uses the sample variance of the residuals.}
+\item{var.est}{Residual variance for IV testing: \code{"empirical"} (default)
+estimates the overall residual variance; \code{"formula"} adds moment-estimated
+overdispersion to each IV's theoretical variance. \code{"variance"} is an alias
+for \code{"empirical"}; \code{"ordinal"} now selects \code{"formula"}, including overdispersion.
+The old \code{"robust"} option is replaced by automatic MAD fallback below 50\% valid IVs.}
 
 \item{FDR}{Logical. Whether to apply the FDR to convert the p-value to q-value. Defaults to TRUE.}
 
@@ -45,8 +49,30 @@ MRBEE.IMRP(
 \item{maxdiff}{The maximum difference between the MRBEE causal estimate and the initial estimator. Defaults to 3.}
 }
 \value{
-A list containing the estimated causal effect, its covariance, and pleiotropy
+The original causal effect, covariance/variance, and pleiotropy
+fields, plus \code{theta.se}, \code{theta.df}, \code{p.value} (causal Student t p-values),
+\code{theta.conf.int}, \code{iv.p.value} and \code{iv.p.raw} (last IV test), \code{tau2}
+(extra variance; NA for empirical), \code{iv.df}, \code{iv.reference}, \code{iv.var.res},
+\code{iv.scale.method}, and \code{iv.fallback}.
 }
 \description{
 This function estimates the causal effect using a bias-correction estimating equation, considering potential pleiotropy and measurement errors.
+}
+\details{
+IV variance is estimated only from the previous iteration's valid
+set. With n reference IVs and p fitted parameters (including the Egger
+intercept), empirical variance is \code{var(e) * (n - 1) / (n - p)}.
+If fewer than half of all IVs are valid, retain those IVs and randomly
+supplement without replacement to \code{ceiling(length(by) / 2)}. Only this
+variance reference uses squared MAD with the same degrees-of-freedom
+multiplier; supplemented IVs are not automatically declared valid.
+Supplementation follows \code{set.seed()}.
+Formula mode estimates non-negative tau squared in original outcome-effect
+units by subtracting the mean theoretical variance from the corrected
+residual variance. This borrows the MR-RAPS overdispersion decomposition,
+without replacing MRBEE's estimating equation with a RAPS estimator.
+IV p-values use a Student t reference with n-p degrees of freedom before
+the existing multiple-testing adjustment. Final causal p-values and 95\%
+intervals use the final valid count minus p. These t references are working
+approximations under adaptive screening, not exact calibration guarantees.
 }

@@ -10,13 +10,38 @@
 #' @param max.iter Maximum number of iterations for causal effect estimation. Defaults to 30.
 #' @param max.eps Tolerance for stopping criteria. Defaults to 1e-4.
 #' @param pv.thres P-value threshold in pleiotropy detection. Defaults to 0.05.
-#' @param var.est Method for estimating the variance of residual in pleiotropy test. Can be "robust", "variance", or "ordinal". Defaults to "variance", which uses the sample variance of the residuals.
+#' @param var.est Residual variance for IV testing: `"empirical"` (default)
+#'   estimates the overall residual variance; `"formula"` adds moment-estimated
+#'   overdispersion to each IV's theoretical variance. `"variance"` is an alias
+#'   for `"empirical"`; `"ordinal"` now selects `"formula"`, including overdispersion.
+#'   The old `"robust"` option is replaced by automatic MAD fallback below 50% valid IVs.
 #' @param FDR Logical. Whether to apply the FDR to convert the p-value to q-value. Defaults to TRUE.
 #' @param adjust.method Method for estimating q-value. Defaults to "Sidak".
 #' @param maxdiff The maximum difference between the MRBEE causal estimate and the initial estimator. Defaults to 3.
-#' @return A list containing the estimated causal effect, its covariance, and pleiotropy
+#' @details IV variance is estimated only from the previous iteration's valid
+#'   set. With n reference IVs and p fitted parameters (including the Egger
+#'   intercept), empirical variance is `var(e) * (n - 1) / (n - p)`.
+#'   If fewer than half of all IVs are valid, retain those IVs and randomly
+#'   supplement without replacement to `ceiling(length(by) / 2)`. Only this
+#'   variance reference uses squared MAD with the same degrees-of-freedom
+#'   multiplier; supplemented IVs are not automatically declared valid.
+#'   Supplementation follows `set.seed()`.
+#'   Formula mode estimates non-negative tau squared in original outcome-effect
+#'   units by subtracting the mean theoretical variance from the corrected
+#'   residual variance. This borrows the MR-RAPS overdispersion decomposition,
+#'   without replacing MRBEE's estimating equation with a RAPS estimator.
+#'   IV p-values use a Student t reference with n-p degrees of freedom before
+#'   the existing multiple-testing adjustment. Final causal p-values and 95%
+#'   intervals use the final valid count minus p. These t references are working
+#'   approximations under adaptive screening, not exact calibration guarantees.
+#' @return The original causal effect, covariance/variance, and pleiotropy
+#'   fields, plus `theta.se`, `theta.df`, `p.value` (causal Student t p-values),
+#'   `theta.conf.int`, `iv.p.value` and `iv.p.raw` (last IV test), `tau2`
+#'   (extra variance; NA for empirical), `iv.df`, `iv.reference`, `iv.var.res`,
+#'   `iv.scale.method`, and `iv.fallback`.
 #' @importFrom MASS rlm
 #' @export
+#' @md
 #'
 MRBEE.IMRP <- function(
   by,
@@ -27,7 +52,7 @@ MRBEE.IMRP <- function(
   max.iter = 30,
   max.eps = 1e-4,
   pv.thres = 0.05,
-  var.est = "variance",
+  var.est = "empirical",
   FDR = TRUE,
   adjust.method = "Sidak",
   maxdiff = 3
@@ -53,8 +78,6 @@ MRBEE.IMRP <- function(
     theta1 <- 10000
     e <- c(by - bX %*% theta)
     indvalid <- which(abs(e) <= 3 * stats::mad(e))
-    indvalid <- validadj(abs(e), indvalid, 0.5)
-    # (requires the fraction of valid IVs must be larger than 50%)
 
     ########## Iteration ###################
     error <- sqrt(sum((theta - theta1)^2))
@@ -64,19 +87,20 @@ MRBEE.IMRP <- function(
 
         # infer horizontal pleiotropy
         e <- c(by - bX %*% theta)
-        pv <- imrpdetect(
+        det <- imrpdetect(
             x = e,
             theta = theta,
             RxyList = RxyList,
             var.est = var.est,
             FDR = FDR,
             adjust.method = adjust.method,
-            indvalid = indvalid
+            indvalid = indvalid,
+            residual.scale = byse1
         )
+        pv <- det$p.value
         indvalid <- which(pv > pv.thres)
-        if (length(indvalid) <= length(pv) * 0.5) {
-            indvalid.cut <- which(pv >= stats::quantile(pv, 0.5))
-            indvalid <- union(indvalid, indvalid.cut)
+        if (length(indvalid) <= p) {
+            stop("Detected valid IV count must exceed the number of fitted parameters.")
         }
 
         # update causal effect estimation
@@ -121,5 +145,20 @@ MRBEE.IMRP <- function(
     A$theta <- theta
     A$covtheta <- covtheta
     A$delta <- r
+    A$theta.se <- sqrt(diag(covtheta))
+    A$theta.df <- length(indvalid) - p
+    A$p.value <- 2 * stats::pt(-abs(theta / A$theta.se), df = A$theta.df)
+    A$theta.conf.int <- cbind(
+        lower = c(theta) - stats::qt(0.975, df = A$theta.df) * A$theta.se,
+        upper = c(theta) + stats::qt(0.975, df = A$theta.df) * A$theta.se
+    )
+    A$iv.p.value <- det$p.value
+    A$iv.p.raw <- det$p.raw
+    A$tau2 <- det$tau2
+    A$iv.df <- det$df
+    A$iv.reference <- det$reference
+    A$iv.var.res <- det$var.res
+    A$iv.scale.method <- det$scale.method
+    A$iv.fallback <- det$fallback
     return(A)
 }
