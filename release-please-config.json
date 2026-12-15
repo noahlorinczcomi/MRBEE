@@ -1,0 +1,17 @@
+{
+  "packages": {
+    ".": {
+      "release-type": "r",
+      "package-name": "MRBEE",
+      "include-component-in-tag": false,
+      "changelog-path": "NEWS.md",
+      "extra-files": [
+        {
+          "type": "toml",
+          "path": "cli/pixi.toml",
+          "jsonpath": "$.workspace.version"
+        }
+      ]
+    }
+  }
+}
