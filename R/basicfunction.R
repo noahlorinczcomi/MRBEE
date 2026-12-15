@@ -14,37 +14,34 @@ IVweight <- function(byse, bXse, Rxy) {
 
 #' @keywords internal
 #' @noRd
+#' @useDynLib MRBEE, .registration = TRUE
+#' @importFrom Rcpp evalCpp
 imrpdetect <- function(
   x,
   theta,
   RxyList,
   indvalid,
-  var.est = "robust",
+  var.est = "empirical",
   FDR = TRUE,
-  adjust.method = "Sidak"
+  adjust.method = "Sidak",
+  residual.scale = NULL
 ) {
-  p <- length(theta)
-  if (var.est == "robust") {
-    varx <- stats::mad(x[indvalid])^2
+  if (length(var.est) != 1L || is.na(var.est)) {
+    stop("var.est must be 'empirical' or 'formula'.")
   }
-  if (var.est == "variance") {
-    varx <- stats::var(x[indvalid])
+  if (var.est == "variance") var.est <- "empirical"
+  if (var.est == "ordinal") var.est <- "formula"
+  if (!var.est %in% c("empirical", "formula")) {
+    stop("Use 'empirical' or 'formula'; MAD is selected automatically below 50% valid IVs.")
   }
-  if (var.est == "ordinal") {
-    varx <- x * 0
-    for (i in 1:length(x)) {
-      varx[i] <- c(
-        RxyList[i, p + 1, p + 1] +
-          t(theta) %*% RxyList[i, 1:p, 1:p] %*% theta -
-          2 * sum(theta * RxyList[i, p + 1, 1:p])
-      )
-    }
+  if (!is.logical(FDR) || length(FDR) != 1L || is.na(FDR)) stop("FDR must be TRUE or FALSE.")
+  ans <- imrp_detect_cpp(x, theta, RxyList, indvalid, var.est, residual.scale)
+  ans$p.value <- if (FDR) {
+    FDRestimation::p.fdr(pvalues = ans$p.raw, adjust.method = adjust.method)$fdrs
+  } else {
+    ans$p.raw
   }
-  pv <- stats::pchisq(x^2 / varx, 1, lower.tail = FALSE)
-  if (FDR == TRUE) {
-    pv <- FDRestimation::p.fdr(pvalues = pv, adjust.method = adjust.method)$fdrs
-  }
-  return(as.vector(pv))
+  return(ans)
 }
 
 #' @keywords internal
