@@ -41,7 +41,7 @@ imrpdetect <- function(
   } else {
     ans$p.raw
   }
-  ans
+  return(ans)
 }
 
 #' @keywords internal
